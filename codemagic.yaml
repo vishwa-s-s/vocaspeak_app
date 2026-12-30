@@ -1,0 +1,80 @@
+workflows:
+  android-release-apk:
+    name: Flutter Android APK
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      java: 21
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+    scripts:
+      - name: Get Flutter packages
+        script: |
+          flutter clean
+          flutter pub get
+      - name: Run Flutter analyzer
+        script: |
+          flutter analyze --no-fatal-infos
+      - name: Run unit tests
+        script: |
+          flutter test
+      - name: Build Android release APK
+        script: |
+          flutter build apk --release
+    artifacts:
+      - build/app/outputs/flutter-apk/app-release.apk
+
+  ios-release-ipa:
+    name: Flutter iOS IPA (Signed)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: "com.vocaspeak.app"
+        XCODE_WORKSPACE: "ios/Runner.xcworkspace"
+        XCODE_SCHEME: "Runner"
+      # Configure an App Store Connect integration & signing in Codemagic UI:
+      # 1. Teams > Integrations > Developer Portal > Connect App Store Connect API key
+      # 2. Or add a certificate + provisioning profile in Code Signing Identities
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.vocaspeak.app
+    scripts:
+      - name: Ensure iOS Xcode project exists (preserve Info.plist)
+        script: |
+          if [ ! -d "ios/Runner.xcodeproj" ]; then
+            cp ios/Runner/Info.plist /tmp/vocaspeak_Info.plist
+            flutter create --platforms=ios --org com.vocaspeak .
+            cp /tmp/vocaspeak_Info.plist ios/Runner/Info.plist
+          fi
+      - name: Set up code signing settings on Xcode project
+        script: |
+          xcode-project use-profiles
+      - name: Get Flutter packages
+        script: |
+          flutter clean
+          flutter pub get
+      - name: Install CocoaPods dependencies
+        script: |
+          cd ios && pod install --repo-update
+      - name: Run Flutter analyzer and tests
+        script: |
+          flutter analyze --no-fatal-infos
+          flutter test
+      - name: Build signed iOS IPA
+        script: |
+          flutter build ipa --release \
+            --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - flutter_drive.log
